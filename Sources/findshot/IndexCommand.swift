@@ -6,7 +6,7 @@ struct IndexCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "index",
         abstract: "Index the newest screenshots that aren't indexed yet.",
-        discussion: "Reading a screenshot downloads it from Dropbox if it's online-only. Safe to stop with Ctrl-C and run again."
+        discussion: "Reading an online-only Dropbox screenshot downloads it; it is made online-only again once read. Safe to stop with Ctrl-C and run again."
     )
 
     @OptionGroup var db: DatabaseOptions
@@ -22,6 +22,9 @@ struct IndexCommand: AsyncParsableCommand {
 
     @Option(help: "Which stage to run: fast (text, thumbnails), describe, or all.")
     var stage: IndexOptions.Stages = .all
+
+    @Flag(help: "Leave online-only files downloaded after reading them.")
+    var keepDownloaded = false
 
     @Flag(help: "Only list the folder and update the index of files. Downloads nothing.")
     var scanOnly = false
@@ -44,7 +47,7 @@ struct IndexCommand: AsyncParsableCommand {
             sinceDate = d
         }
 
-        let options = IndexOptions(limit: all ? nil : limit, since: sinceDate, stages: stage)
+        let options = IndexOptions(limit: all ? nil : limit, since: sinceDate, stages: stage, keepDownloaded: keepDownloaded)
         let started = Date()
         let printer = ProgressPrinter()
         try await indexer.run(options) { printer.update($0) }

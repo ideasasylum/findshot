@@ -8,6 +8,8 @@ public struct LoadedImage: @unchecked Sendable {
     public var image: CGImage
     public var width: Int
     public var height: Int
+    /// The file was online-only before it was read, so it can go back to online-only after.
+    public var wasOnlineOnly = false
 }
 
 /// Loads a representative still: the image itself, the middle frame of a GIF, or the
@@ -17,6 +19,13 @@ public enum ImageLoader {
     public static let minimumFreeBytes: Int64 = 500_000_000
 
     public static func load(_ url: URL) async throws -> LoadedImage {
+        let wasOnlineOnly = isOnlineOnly(url)
+        var loaded = try await decode(url)
+        loaded.wasOnlineOnly = wasOnlineOnly
+        return loaded
+    }
+
+    static func decode(_ url: URL) async throws -> LoadedImage {
         let data = try materialize(url)
         let ext = url.pathExtension.lowercased()
         if MediaKind.videoExtensions.contains(ext) {
@@ -45,6 +54,18 @@ public enum ImageLoader {
             throw FindshotError.notDownloaded(url.lastPathComponent)
         }
         return data
+    }
+
+    /// Whether the file's contents are only in the cloud (a File Provider "dataless" file).
+    public static func isOnlineOnly(_ url: URL) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return false }
+        return info.st_flags & UInt32(SF_DATALESS) != 0
+    }
+
+    /// Hands the downloaded copy back to Dropbox so the file is online-only again.
+    public static func makeOnlineOnly(_ url: URL) {
+        try? FileManager.default.evictUbiquitousItem(at: url)
     }
 
     public static func freeBytes() -> Int64? {

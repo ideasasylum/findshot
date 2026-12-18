@@ -10,12 +10,15 @@ public struct IndexOptions: Sendable {
     public var since: Date?
     public var stages: Stages
     public var concurrency: Int
+    /// Leave files downloaded after reading them, instead of making them online-only again.
+    public var keepDownloaded: Bool
 
-    public init(limit: Int? = 50, since: Date? = nil, stages: Stages = .all, concurrency: Int = 4) {
+    public init(limit: Int? = 50, since: Date? = nil, stages: Stages = .all, concurrency: Int = 4, keepDownloaded: Bool = false) {
         self.limit = limit
         self.since = since
         self.stages = stages
         self.concurrency = concurrency
+        self.keepDownloaded = keepDownloaded
     }
 }
 
@@ -55,7 +58,7 @@ public final class Indexer: Sendable {
 
         if options.stages != .describe {
             let todo = selected.filter { $0.ocrVersion < StageVersion.fast }
-            try await runFast(todo, concurrency: options.concurrency, progress: progress)
+            try await runFast(todo, options: options, progress: progress)
         }
         if options.stages != .fast {
             let ids = selected.compactMap(\.id)
@@ -64,7 +67,7 @@ public final class Indexer: Sendable {
                     .filter { $0.describeVersion < StageVersion.describe && $0.ocrVersion >= StageVersion.fast && $0.error == nil }
                     .sorted { $0.capturedAt > $1.capturedAt }
             }
-            try await runDescribe(todo, progress: progress)
+            try await runDescribe(todo, options: options, progress: progress)
         }
         progress(IndexProgress(stage: .done, done: selected.count, total: selected.count, current: nil, errors: 0))
     }
@@ -88,7 +91,7 @@ public final class Indexer: Sendable {
         }
     }
 
-    func runFast(_ shots: [Screenshot], concurrency: Int, progress: @escaping @Sendable (IndexProgress) -> Void) async throws {
+    func runFast(_ shots: [Screenshot], options: IndexOptions, progress: @escaping @Sendable (IndexProgress) -> Void) async throws {
         var done = 0, errors = 0
         progress(IndexProgress(stage: .text, done: 0, total: shots.count, current: nil, errors: 0))
         try await withThrowingTaskGroup(of: (String, Bool).self) { group in
@@ -96,11 +99,11 @@ public final class Indexer: Sendable {
             func addNext() {
                 guard let shot = iterator.next() else { return }
                 group.addTask { [self] in
-                    let ok = try await processFast(shot)
+                    let ok = try await processFast(shot, keepDownloaded: options.keepDownloaded)
                     return (shot.filename, ok)
                 }
             }
-            for _ in 0..<max(1, concurrency) { addNext() }
+            for _ in 0..<max(1, options.concurrency) { addNext() }
             while let (name, ok) = try await group.next() {
                 try Task.checkCancellation()
                 done += 1
@@ -111,10 +114,11 @@ public final class Indexer: Sendable {
         }
     }
 
-    func processFast(_ original: Screenshot) async throws -> Bool {
+    func processFast(_ original: Screenshot, keepDownloaded: Bool) async throws -> Bool {
         var shot = original
         do {
             let loaded = try await ImageLoader.load(shot.url)
+            defer { if loaded.wasOnlineOnly && !keepDownloaded { ImageLoader.makeOnlineOnly(shot.url) } }
             async let text = OCR.recognize(loaded.image)
             async let print = FeaturePrint.generate(loaded.image)
             shot.ocrText = try await text
@@ -143,7 +147,7 @@ public final class Indexer: Sendable {
         return shot.error == nil
     }
 
-    func runDescribe(_ shots: [Screenshot], progress: @escaping @Sendable (IndexProgress) -> Void) async throws {
+    func runDescribe(_ shots: [Screenshot], options: IndexOptions, progress: @escaping @Sendable (IndexProgress) -> Void) async throws {
         guard !shots.isEmpty else { return }
         if let reason = Describer.availability() { throw FindshotError.modelUnavailable(reason) }
         let describer = try Describer()
@@ -154,6 +158,7 @@ public final class Indexer: Sendable {
             var shot = original
             do {
                 let loaded = try await ImageLoader.load(shot.url)
+                defer { if loaded.wasOnlineOnly && !options.keepDownloaded { ImageLoader.makeOnlineOnly(shot.url) } }
                 let d = try await describer.describe(loaded.image, shot: shot)
                 shot.summary = d.summary
                 shot.kind = d.kind

@@ -35,7 +35,7 @@ Indexing runs in two stages, newest first:
 
 Each screenshot is saved as soon as it's done, so you can stop with Ctrl-C and run it again later.
 
-**Dropbox:** online-only files are downloaded when they're read. Indexing stops by itself when less than 500 MB of disk is free.
+**Dropbox:** an online-only file is downloaded to be read, then made online-only again, so indexing doesn't fill the disk. The describe stage downloads it a second time. Pass `--keep-downloaded` to leave files on disk. Indexing stops by itself when less than 500 MB of disk is free.
 
 For GIFs and videos, the frame halfway through is indexed.
 

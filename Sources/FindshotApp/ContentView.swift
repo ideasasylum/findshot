@@ -106,7 +106,7 @@ struct FirstRunView: View {
                 .foregroundStyle(.tint)
             Text("\(model.stats.total.formatted()) screenshots found, none indexed yet")
                 .font(.title3.weight(.semibold))
-            Text("Findshot reads the text in each screenshot and writes a short description, all on this Mac. If your screenshots are online-only in Dropbox, indexing downloads each file.")
+            Text("Findshot reads the text in each screenshot and writes a short description, all on this Mac. Online-only Dropbox files are downloaded to be read, then made online-only again.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 440)
