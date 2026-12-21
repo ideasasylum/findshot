@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 
 public struct IndexOptions: Sendable {
     public enum Stages: String, Sendable, CaseIterable {
@@ -40,6 +41,8 @@ public struct IndexProgress: Sendable {
 public final class Indexer: Sendable {
     public let db: IndexDatabase
     public let folder: URL
+    /// Files Dropbox wouldn't take back straight after they were read.
+    private let stillDownloaded = Mutex<[URL]>([])
 
     public init(db: IndexDatabase, folder: URL = Paths.defaultFolder) {
         self.db = db
@@ -52,6 +55,7 @@ public final class Indexer: Sendable {
 
     public func run(_ options: IndexOptions, progress: @escaping @Sendable (IndexProgress) -> Void) async throws {
         progress(IndexProgress(stage: .scanning, done: 0, total: 0, current: nil, errors: 0))
+        defer { retryOnlineOnly() }
         _ = try scan()
 
         let selected = try await selection(options)
@@ -70,6 +74,26 @@ public final class Indexer: Sendable {
             try await runDescribe(todo, options: options, progress: progress)
         }
         progress(IndexProgress(stage: .done, done: selected.count, total: selected.count, current: nil, errors: 0))
+    }
+
+    func makeOnlineOnly(_ url: URL) {
+        if !ImageLoader.makeOnlineOnly(url) {
+            stillDownloaded.withLock { $0.append(url) }
+        }
+    }
+
+    /// Tries the files Dropbox refused again, a few times, once the run is over.
+    func retryOnlineOnly() {
+        for _ in 0..<3 {
+            var urls = stillDownloaded.withLock { pending in
+                defer { pending.removeAll() }
+                return pending
+            }
+            guard !urls.isEmpty else { return }
+            usleep(2_000_000)
+            urls.removeAll { ImageLoader.makeOnlineOnly($0) }
+            stillDownloaded.withLock { $0.append(contentsOf: urls) }
+        }
     }
 
     func selection(_ options: IndexOptions) async throws -> [Screenshot] {
@@ -118,7 +142,7 @@ public final class Indexer: Sendable {
         var shot = original
         do {
             let loaded = try await ImageLoader.load(shot.url)
-            defer { if loaded.wasOnlineOnly && !keepDownloaded { ImageLoader.makeOnlineOnly(shot.url) } }
+            defer { if loaded.wasOnlineOnly && !keepDownloaded { makeOnlineOnly(shot.url) } }
             async let text = OCR.recognize(loaded.image)
             async let print = FeaturePrint.generate(loaded.image)
             shot.ocrText = try await text
@@ -158,7 +182,7 @@ public final class Indexer: Sendable {
             var shot = original
             do {
                 let loaded = try await ImageLoader.load(shot.url)
-                defer { if loaded.wasOnlineOnly && !options.keepDownloaded { ImageLoader.makeOnlineOnly(shot.url) } }
+                defer { if loaded.wasOnlineOnly && !options.keepDownloaded { makeOnlineOnly(shot.url) } }
                 let d = try await describer.describe(loaded.image, shot: shot)
                 shot.summary = d.summary
                 shot.kind = d.kind

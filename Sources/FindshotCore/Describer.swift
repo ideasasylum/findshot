@@ -40,6 +40,12 @@ public struct Describer: Sendable {
         schema = try GenerationSchema(root: root, dependencies: [])
     }
 
+    /// The model often names the screenshot tool from the file name as the app.
+    static func usableApp(_ app: String) -> String? {
+        let ignored: Set = ["", "unknown", "cleanshot", "cleanshot x", "screenshot", "screencapture"]
+        return ignored.contains(app.lowercased()) ? nil : app
+    }
+
     public static func availability() -> String? {
         switch SystemLanguageModel.default.availability {
         case .available: nil
@@ -61,7 +67,7 @@ public struct Describer: Sendable {
     private func run(_ image: CGImage, shot: Screenshot, ocrLimit: Int) async throws -> Description {
         let session = LanguageModelSession(instructions: Self.instructions)
         let text = String((shot.ocrText ?? "").prefix(ocrLimit))
-        var context = "File name: \(shot.filename)"
+        var context = "File name (CleanShot is the screenshot tool, not the app shown): \(shot.filename)"
         if shot.titleSource == "filename" {
             if let app = shot.appName { context += "\nApp (from the file name): \(app)" }
             if let title = shot.windowTitle { context += "\nWindow title (from the file name): \(title)" }
@@ -82,7 +88,7 @@ public struct Describer: Sendable {
         let app = try content.value(String.self, forProperty: "app").trimmingCharacters(in: .whitespaces)
         let title = try content.value(String.self, forProperty: "windowTitle").trimmingCharacters(in: .whitespaces)
         return Description(
-            app: app.isEmpty || app.lowercased() == "unknown" ? nil : app,
+            app: Self.usableApp(app),
             windowTitle: title.isEmpty ? nil : title,
             summary: try content.value(String.self, forProperty: "summary"),
             kind: try content.value(String.self, forProperty: "kind"),

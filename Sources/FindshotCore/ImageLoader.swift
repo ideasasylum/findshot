@@ -63,9 +63,11 @@ public enum ImageLoader {
         return info.st_flags & UInt32(SF_DATALESS) != 0
     }
 
-    /// Hands the downloaded copy back to Dropbox so the file is online-only again.
-    public static func makeOnlineOnly(_ url: URL) {
-        try? FileManager.default.evictUbiquitousItem(at: url)
+    /// Hands the downloaded copy back to Dropbox so the file is online-only again. Fails
+    /// while something still has the file open.
+    @discardableResult
+    public static func makeOnlineOnly(_ url: URL) -> Bool {
+        (try? FileManager.default.evictUbiquitousItem(at: url)) != nil
     }
 
     public static func freeBytes() -> Int64? {

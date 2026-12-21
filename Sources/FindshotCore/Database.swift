@@ -57,6 +57,13 @@ public final class IndexDatabase: Sendable {
                 t.column("ocrText")
             }
         }
+        migrator.registerMigration("v2: drop CleanShot as a model-guessed app") { db in
+            try db.execute(sql: """
+                UPDATE screenshot SET appName = NULL,
+                    titleSource = CASE WHEN windowTitle IS NULL THEN NULL ELSE titleSource END
+                WHERE titleSource = 'model' AND lower(appName) IN ('cleanshot', 'cleanshot x')
+                """)
+        }
         return migrator
     }
 }
