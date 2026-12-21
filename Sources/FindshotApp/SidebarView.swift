@@ -14,27 +14,27 @@ struct SidebarView: View {
                     model.showRecent()
                 }
             }
-            if !model.stats.years.isEmpty {
+            if !model.facets.years.isEmpty {
                 Section("Date") {
-                    ForEach(model.stats.years) { year in
+                    ForEach(model.facets.years) { year in
                         row(year.value, count: year.count, active: model.isActive("year", year.value)) {
                             model.toggle("year", year.value)
                         }
                     }
                 }
             }
-            if !model.stats.apps.isEmpty {
+            if !model.facets.apps.isEmpty {
                 Section("Apps") {
-                    ForEach(model.stats.apps) { app in
+                    ForEach(model.facets.apps) { app in
                         row(app.value, count: app.count, active: model.isActive("app", app.value)) {
                             model.toggle("app", app.value)
                         }
                     }
                 }
             }
-            if !model.stats.kinds.isEmpty {
+            if !model.facets.kinds.isEmpty {
                 Section("Kinds") {
-                    ForEach(model.stats.kinds) { kind in
+                    ForEach(model.facets.kinds) { kind in
                         row(kind.value.capitalized, count: kind.count, active: model.isActive("kind", kind.value)) {
                             model.toggle("kind", kind.value)
                         }

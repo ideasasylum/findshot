@@ -70,12 +70,12 @@ struct IndexToolbarItem: View {
             .padding(.horizontal, 6)
         } else {
             Button {
-                model.startIndexing(limit: 50)
+                model.startIndexing(limit: nil)
             } label: {
-                Label("Index 50 more", systemImage: "arrow.triangle.2.circlepath")
-                    .labelStyle(.titleAndIcon)
+                Label("Index new screenshots", systemImage: "arrow.triangle.2.circlepath")
+                    .labelStyle(.iconOnly)
             }
-            .help("Download, read and describe the 50 newest screenshots that aren't indexed yet")
+            .help("Index screenshots that aren't indexed yet")
         }
     }
 

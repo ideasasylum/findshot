@@ -19,6 +19,8 @@ final class AppModel {
     private(set) var results: [SearchResult] = []
     var selectedID: Int64?
     private(set) var stats = IndexStats(total: 0, indexed: 0, described: 0, errors: 0, years: [], apps: [], kinds: [])
+    /// Sidebar counts for what the current search finds.
+    private(set) var facets: (years: [Facet], apps: [Facet], kinds: [Facet]) = ([], [], [])
     private(set) var similarTo: Screenshot?
     private(set) var progress: IndexProgress?
     private(set) var isIndexing = false
@@ -81,6 +83,7 @@ final class AppModel {
             let q = parsedQuery
             let effectiveSort: ResultSort = q.terms.isEmpty && sort == .relevance ? .newest : sort
             results = try db.search(q, sort: effectiveSort, limit: 1000)
+            facets = try db.facets(for: q, topApps: 10)
             if let id = selectedID, !results.contains(where: { $0.id == id }) {
                 selectedID = results.first?.id
             } else if selectedID == nil {

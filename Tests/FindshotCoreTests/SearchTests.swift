@@ -25,6 +25,17 @@ struct SearchTests {
         return db
     }
 
+    @Test func facetsCountWhatTheSearchFinds() throws {
+        let db = try makeDB()
+        let words = try db.facets(for: QueryParser.parse("stripe"))
+        #expect(Set(words.apps.map(\.value)) == ["Safari", "Slack"])
+        #expect(words.kinds.map(\.count).reduce(0, +) == 2)
+
+        let picked = try db.facets(for: QueryParser.parse("stripe app:Slack"))
+        #expect(Set(picked.apps.map(\.value)) == ["Safari", "Slack"])
+        #expect(picked.kinds.map(\.value) == ["chat"])
+    }
+
     @Test func titleMatchesRankAboveBodyText() throws {
         let results = try makeDB().search(QueryParser.parse("stripe webhook"))
         #expect(results.map(\.screenshot.filename) == ["a.png", "b.png"])

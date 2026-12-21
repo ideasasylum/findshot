@@ -49,36 +49,11 @@ extension IndexDatabase {
     /// is set. Free words and filters also match unindexed ones by their file name, so the
     /// sidebar's counts match what a filter shows.
     public func search(_ query: SearchQuery, sort: ResultSort = .relevance, limit: Int = 500, includeUnindexed: Bool = false) throws -> [SearchResult] {
-        var conditions: [String] = []
-        var arguments: [any DatabaseValueConvertible] = []
-
-        if let app = query.app {
-            conditions.append("s.appName = ? COLLATE NOCASE")
-            arguments.append(app)
-        }
-        if let kind = query.kind {
-            conditions.append("s.kind = ? COLLATE NOCASE")
-            arguments.append(kind)
-        }
-        if let ext = query.ext {
-            conditions.append("s.ext = ? COLLATE NOCASE")
-            arguments.append(ext)
-        }
-        if let after = query.after {
-            conditions.append("s.capturedAt >= ?")
-            arguments.append(after)
-        }
-        if let before = query.before {
-            conditions.append("s.capturedAt < ?")
-            arguments.append(before)
-        }
-
-        let pattern = query.terms.isEmpty ? nil : FTS5Pattern(matchingAllPrefixesIn: query.terms.joined(separator: " "))
+        var (conditions, arguments) = Self.filters(for: query)
+        let pattern = Self.pattern(for: query)
 
         let sql: String
-        if let pattern {
-            conditions.insert("screenshot_fts MATCH ?", at: 0)
-            arguments.insert(pattern, at: 0)
+        if pattern != nil {
             let order = switch sort {
             case .relevance: "bm25(screenshot_fts, 1.0, 6.0, 8.0, 4.0, 4.0, 2.0)"
             case .newest: "s.capturedAt DESC"
@@ -103,6 +78,70 @@ extension IndexDatabase {
                 let shot = try Screenshot(row: row)
                 return SearchResult(screenshot: shot, snippet: Self.usefulSnippet(row["snip"], for: shot))
             }
+        }
+    }
+
+    public enum FacetGroup: Sendable {
+        case year, app, kind
+    }
+
+    /// SQL conditions for a query: full-text match first, then its filters, leaving out the
+    /// filter for `excluding` so a facet group counts what each of its values would show.
+    static func filters(for query: SearchQuery, excluding: FacetGroup? = nil) -> ([String], [any DatabaseValueConvertible]) {
+        var conditions: [String] = []
+        var arguments: [any DatabaseValueConvertible] = []
+        if let pattern = pattern(for: query) {
+            conditions.append("screenshot_fts MATCH ?")
+            arguments.append(pattern)
+        }
+        if let app = query.app, excluding != .app {
+            conditions.append("s.appName = ? COLLATE NOCASE")
+            arguments.append(app)
+        }
+        if let kind = query.kind, excluding != .kind {
+            conditions.append("s.kind = ? COLLATE NOCASE")
+            arguments.append(kind)
+        }
+        if let ext = query.ext {
+            conditions.append("s.ext = ? COLLATE NOCASE")
+            arguments.append(ext)
+        }
+        if let after = query.after, excluding != .year {
+            conditions.append("s.capturedAt >= ?")
+            arguments.append(after)
+        }
+        if let before = query.before, excluding != .year {
+            conditions.append("s.capturedAt < ?")
+            arguments.append(before)
+        }
+        return (conditions, arguments)
+    }
+
+    static func pattern(for query: SearchQuery) -> FTS5Pattern? {
+        query.terms.isEmpty ? nil : FTS5Pattern(matchingAllPrefixesIn: query.terms.joined(separator: " "))
+    }
+
+    /// Counts by year, app and kind of the screenshots a query finds. Each group ignores its
+    /// own filter, so picking an app still shows the other apps' counts.
+    public func facets(for query: SearchQuery, topApps: Int = 12) throws -> (years: [Facet], apps: [Facet], kinds: [Facet]) {
+        func groupSQL(_ group: FacetGroup) -> (String, [any DatabaseValueConvertible]) {
+            var (conditions, arguments) = Self.filters(for: query, excluding: group)
+            let (value, extra, tail) = switch group {
+            case .year: ("strftime('%Y', s.capturedAt, 'localtime')", nil as String?, "GROUP BY v ORDER BY v DESC")
+            case .app: ("s.appName", "s.appName IS NOT NULL", "GROUP BY v COLLATE NOCASE ORDER BY c DESC LIMIT \(topApps)")
+            case .kind: ("s.kind", "s.kind IS NOT NULL", "GROUP BY v ORDER BY c DESC")
+            }
+            if let extra { conditions.append(extra) }
+            let join = Self.pattern(for: query) == nil ? "" : "JOIN screenshot_fts ON screenshot_fts.rowid = s.id"
+            let whereClause = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
+            return ("SELECT \(value) AS v, COUNT(*) AS c FROM screenshot s \(join) \(whereClause) \(tail)", arguments)
+        }
+        return try writer.read { db in
+            func fetch(_ group: FacetGroup) throws -> [Facet] {
+                let (sql, arguments) = groupSQL(group)
+                return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(arguments)).map { Facet(value: $0[0], count: $0[1]) }
+            }
+            return (try fetch(.year), try fetch(.app), try fetch(.kind))
         }
     }
 
