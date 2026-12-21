@@ -29,6 +29,11 @@ final class AppModel {
     private let indexer: Indexer?
     private var searchTask: Task<Void, Never>?
     private var indexTask: Task<Void, Never>?
+    private var watcher: FolderWatcher?
+    /// New screenshots arrived while a run was going; run again when it finishes.
+    private var catchUpAgain = false
+    /// Stopped by hand or by an error: don't index new screenshots until asked again.
+    private var autoIndexPaused = false
 
     init() {
         do {
@@ -45,6 +50,7 @@ final class AppModel {
         query = UserDefaults.standard.string(forKey: "query") ?? ""
         runSearch()
         if stats.total == 0 { scanFolder() }
+        startWatching()
     }
 
     var selected: Screenshot? {
@@ -164,8 +170,28 @@ final class AppModel {
         }
     }
 
-    func startIndexing(limit: Int?) {
+    /// Keeps the index up to date while the app is open: catches up on anything added since
+    /// the last run, then indexes new screenshots as they land. Waits for the first run to
+    /// be started from the welcome screen.
+    private func startWatching() {
+        guard let indexer else { return }
+        watcher = FolderWatcher(folder: indexer.folder) { [weak self] in self?.catchUp() }
+        catchUp()
+    }
+
+    private func catchUp() {
+        guard stats.indexed > 0, !autoIndexPaused else { return }
+        if isIndexing {
+            catchUpAgain = true
+        } else {
+            startIndexing(limit: nil, automatic: true)
+        }
+    }
+
+    func startIndexing(limit: Int?, automatic: Bool = false) {
         guard let indexer, !isIndexing else { return }
+        if !automatic { autoIndexPaused = false }
+        catchUpAgain = false
         isIndexing = true
         progress = nil
         indexTask = Task { [weak self] in
@@ -175,15 +201,20 @@ final class AppModel {
                 }
             } catch is CancellationError {
             } catch {
+                self?.autoIndexPaused = true
                 self?.errorMessage = error.localizedDescription
             }
-            self?.isIndexing = false
-            self?.refreshStats()
-            self?.runSearch()
+            guard let self else { return }
+            isIndexing = false
+            refreshStats()
+            runSearch()
+            if catchUpAgain { catchUp() }
         }
     }
 
     func stopIndexing() {
+        autoIndexPaused = true
+        catchUpAgain = false
         indexTask?.cancel()
     }
 

@@ -72,6 +72,7 @@ The search field uses the same syntax. Clicking a year, app or kind in the sideb
 - Click a thumbnail to see its details. Double-click it to open it, or press Space for Quick Look.
 - The left and right arrow keys move between results.
 - Right-click a thumbnail for Reveal in Finder, Copy Image, Copy Text and Show Similar.
+- While the app is open it keeps the index up to date. When it starts, it indexes anything added since the last run, then indexes new screenshots a few seconds after they land in the folder. Stop Indexing pauses this until you start a run again or reopen the app. On a fresh index it waits until you start the first run from the welcome screen.
 - "Index 50 more" in the toolbar, or the Index menu, runs the same indexer as the CLI.
 - `open build/Findshot.app --args -query "app:Safari invoice"` opens it with a search already typed.
 
